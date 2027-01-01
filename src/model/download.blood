@@ -200,9 +200,9 @@ priv fn model_filename_installed(models: [InstalledModel], filename: str) -> boo
     false
 }
 
-/// Whether this OS build can run speech catalog `slot` (TinyASR packs are macOS-only).
+/// Whether this OS build can run speech catalog `slot` (TinyASR packs are macOS and Linux).
 priv fn speech_slot_supported(slot: u64) -> bool {
-    slot < MODEL_SLOT_TINYASR || std.os.macos()
+    slot < MODEL_SLOT_TINYASR || std.os.macos() || std.os.linux()
 }
 
 /// Number of core downloadable speech models not yet present in `models`.

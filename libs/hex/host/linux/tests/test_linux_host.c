@@ -299,6 +299,10 @@ static void test_asr_hotkey_tray_and_headless_x11(void) {
     hex_asr_shim_free(ah);
     g_succeed_backend = -1;
     g_reported_backend = "";
+    // TinyASR packs route to asr_tiny.c instead of transcribe.cpp.
+    g_load_calls = 0;
+    assert(hex_asr_shim_load((const uint8_t *)"/nonexistent.tzf.gz", 19, 1, 2, caps, 6, err, sizeof(err) - 1) == 0);
+    assert(g_load_calls == 0 && strstr((const char *)err, "TinyASR:") != NULL);
 
     unsetenv("BLOOD_HEX_BUF_LEFT_MS");
     unsetenv("BLOOD_HEX_BUF_CHUNK_MS");

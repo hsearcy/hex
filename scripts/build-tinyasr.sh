@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build the pinned TinyASR static library (Apache-2.0, https://github.com/dkaraush/tinyasr) and stage it with its
-# header and Silero VAD model (MIT) into libs/hex/host/vendor/tinyasr/. macOS only; needs cargo (Rust 1.85+).
+# header and Silero VAD model (MIT) into libs/hex/host/vendor/tinyasr/. macOS and Linux; needs cargo (Rust 1.85+).
 #
-# Usage: scripts/build-tinyasr.sh [--force] [--arch arm64|x86_64]
+# Usage: scripts/build-tinyasr.sh [--force] [--arch arm64|aarch64|x86_64]
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -15,15 +15,20 @@ ARCH="$(uname -m)"
 while [ $# -gt 0 ]; do
   case "$1" in
     --force) FORCE=1; shift ;;
-    --arch) ARCH="${2:?--arch requires arm64 or x86_64}"; shift 2 ;;
-    *) echo "usage: scripts/build-tinyasr.sh [--force] [--arch arm64|x86_64]" >&2; exit 2 ;;
+    --arch) ARCH="${2:?--arch requires arm64, aarch64, or x86_64}"; shift 2 ;;
+    *) echo "usage: scripts/build-tinyasr.sh [--force] [--arch arm64|aarch64|x86_64]" >&2; exit 2 ;;
   esac
 done
-[ "$(uname -s)" = Darwin ] || { echo "build-tinyasr.sh: TinyASR is macOS-only for now; nothing to do."; exit 0; }
-case "$ARCH" in
-  arm64) TARGET=aarch64-apple-darwin ;;
-  x86_64) TARGET=x86_64-apple-darwin ;;
-  *) echo "build-tinyasr.sh: unsupported arch '$ARCH'" >&2; exit 2 ;;
+OS="$(uname -s)"
+case "$OS:$ARCH" in
+  Darwin:arm64|Darwin:aarch64) TARGET=aarch64-apple-darwin ;;
+  Darwin:x86_64)               TARGET=x86_64-apple-darwin ;;
+  Linux:x86_64|Linux:amd64)    TARGET=x86_64-unknown-linux-gnu ;;
+  Linux:aarch64|Linux:arm64)   TARGET=aarch64-unknown-linux-gnu ;;
+  Darwin:*|Linux:*)
+    echo "build-tinyasr.sh: unsupported arch '$ARCH' for $OS" >&2; exit 2 ;;
+  *)
+    echo "build-tinyasr.sh: TinyASR is macOS/Linux-only for now; nothing to do."; exit 0 ;;
 esac
 
 DEST="$ROOT/libs/hex/host/vendor/tinyasr"
@@ -47,15 +52,40 @@ git sparse-checkout set --no-cone /Cargo.toml /LICENSE /src/ /include/ /models/s
 git fetch -q --depth 1 --filter=blob:none origin "$TINYASR_COMMIT"
 git checkout -q --detach FETCH_HEAD
 [ "$(git rev-parse HEAD)" = "$TINYASR_COMMIT" ] || { echo "build-tinyasr.sh: commit mismatch" >&2; exit 1; }
-echo "$VAD_GZ_SHA256  models/silero_vad.onnx.gz" | shasum -a 256 -c - >/dev/null
+if command -v sha256sum >/dev/null 2>&1; then
+  echo "$VAD_GZ_SHA256  models/silero_vad.onnx.gz" | sha256sum -c - >/dev/null
+else
+  echo "$VAD_GZ_SHA256  models/silero_vad.onnx.gz" | shasum -a 256 -c - >/dev/null
+fi
 
-MACOSX_DEPLOYMENT_TARGET=15.0 cargo build -q --release --features c-api --target "$TARGET" --target-dir "$WORK/target"
+if [ "$OS" = Darwin ]; then
+  MACOSX_DEPLOYMENT_TARGET=15.0 cargo build -q --release --features c-api --target "$TARGET" --target-dir "$WORK/target"
+else
+  # Drop unwind/gimli bloat so libtinyasr.a stays well under Blood's 16 MB verdict-cache limit.
+  CARGO_PROFILE_RELEASE_LTO=fat CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1 CARGO_PROFILE_RELEASE_PANIC=abort \
+    cargo build -q --release --features c-api --target "$TARGET" --target-dir "$WORK/target"
+fi
 
 mkdir -p "$DEST/lib" "$DEST/include"
 rm -f "$DEST/.stamp"
-cp "$WORK/target/$TARGET/release/libtinyasr.a" "$DEST/lib/libtinyasr.a"
-# Drop debug info: above 16 MB, Blood stops caching test verdicts for every package that links this archive.
-strip -S "$DEST/lib/libtinyasr.a" 2>/dev/null
+if [ "$OS" = Linux ]; then
+  # Partially link and GC unused stdlib sections, keeping only the C API symbols so the archive
+  # stays under Blood's 16 MB verdict-cache limit and cannot collide with other Rust static libs.
+  RAW_LIB="$WORK/target/$TARGET/release/libtinyasr.a"
+  UFLAGS=()
+  while IFS= read -r sym; do
+    [ -n "$sym" ] && UFLAGS+=(-u "$sym")
+  done < <(nm -g --defined-only "$RAW_LIB" 2>/dev/null | awk '$2=="T" && ($3 ~ /^tinyasr_/ || $3 ~ /^tinylid_/) {print $3}' | sort -u)
+  ld -r --gc-sections "${UFLAGS[@]}" --start-group "$RAW_LIB" --end-group -o "$WORK/tinyasr.o"
+  objcopy --wildcard --keep-global-symbol='tinyasr_*' --keep-global-symbol='tinylid_*' "$WORK/tinyasr.o"
+  strip --strip-unneeded "$WORK/tinyasr.o"
+  rm -f "$DEST/lib/libtinyasr.a"
+  ar rcs "$DEST/lib/libtinyasr.a" "$WORK/tinyasr.o"
+else
+  cp "$WORK/target/$TARGET/release/libtinyasr.a" "$DEST/lib/libtinyasr.a"
+  # Drop debug info: above 16 MB, Blood stops caching test verdicts for every package that links this archive.
+  strip -S "$DEST/lib/libtinyasr.a" 2>/dev/null
+fi
 cp include/tinyasr.h LICENSE "$DEST/include/"
 gunzip -c models/silero_vad.onnx.gz > "$DEST/include/silero_vad.onnx"
 printf '%s\n' "$STAMP" > "$DEST/.stamp"

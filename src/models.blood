@@ -125,9 +125,9 @@ priv fn is_tinyasr_file(name_or_path: str) -> bool {
     ends_with_ci(name_or_path, ".tzf") || ends_with_ci(name_or_path, ".tzf.gz")
 }
 
-/// TinyASR is linked into the macOS build only.
+/// TinyASR is linked into the macOS and Linux builds.
 priv fn is_supported_tinyasr_file(filename: str) -> bool {
-    std.os.macos() && is_tinyasr_file(filename)
+    (std.os.macos() || std.os.linux()) && is_tinyasr_file(filename)
 }
 
 priv fn model_file_stem(file: str) -> str {

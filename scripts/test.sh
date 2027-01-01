@@ -110,13 +110,14 @@ elif [ "$(uname -s)" = Linux ]; then
   LIN_CFLAGS=(
     -std=c11 -D_GNU_SOURCE -O1 -g
     -Wall -Wextra -Werror -pthread
-    -Ilibs/hex/host/linux -Ilibs/hex/host/mac -Ilibs/hex/host/vendor/transcribe/include
+    -Ilibs/hex/host/linux -Ilibs/hex/host/mac -Ilibs/hex/host/vendor/transcribe/include -Ilibs/hex/host/vendor/tinyasr/include
   )
   echo "test.sh: compiling and running Linux C11 host tests (silent, non-invasive)..."
   "$CC" "${LIN_CFLAGS[@]}" -DHX_EVDEV_DIR='""' ${LIN_SAN_FLAGS[@]+"${LIN_SAN_FLAGS[@]}"} \
-    libs/hex/host/linux/*.c libs/hex/host/asr_shim.c \
+    libs/hex/host/linux/*.c libs/hex/host/asr_shim.c libs/hex/host/asr_tiny.c \
     libs/hex/host/linux/tests/test_linux_host.c \
-    -lm -ldl -o "$LIN_TEST_DIR/test_linux_host"
+    libs/hex/host/vendor/tinyasr/lib/libtinyasr.a \
+    -lz -lm -ldl -o "$LIN_TEST_DIR/test_linux_host"
   "$LIN_TEST_DIR/test_linux_host"
   "$CC" "${LIN_CFLAGS[@]}" ${LIN_SAN_FLAGS[@]+"${LIN_SAN_FLAGS[@]}"} \
     libs/hex/host/linux/portal_util_linux.c libs/hex/host/linux/portal_linux.c \

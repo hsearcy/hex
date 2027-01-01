@@ -236,8 +236,8 @@ elif [ ! -s "$TC_VENDOR/.sha256" ] || [ -L "$TC_VENDOR/.sha256" ]; then
   echo "bootstrap.sh: warning — $TC_VENDOR is missing its .sha256 stamp (run bash scripts/install-toolchain.sh, or ./scripts/build-transcribe.sh <target> --install for local builds)." >&2
 fi
 
-# 4b. Build the pinned TinyASR library (macOS; skips when already up to date)
-if [ "$(uname -s)" = "Darwin" ]; then
+# 4b. Build the pinned TinyASR library (macOS and Linux; skips when already up to date)
+if [ "$(uname -s)" = "Darwin" ] || [ "$(uname -s)" = "Linux" ]; then
   "$ROOT/scripts/build-tinyasr.sh"
 fi
 

@@ -5,15 +5,22 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <zlib.h>
 
 #define TINY_MAX_MODEL_BYTES ((size_t)256u << 20)
 #define TINY_PUSH_SAMPLES    16000u
 
 // Silero VAD, embedded so a language pack is the only file a user needs.
+#ifdef __APPLE__
 __asm__(".section __DATA,__const\n"
         ".globl _hex_tiny_vad\n.globl _hex_tiny_vad_end\n.p2align 4\n"
         "_hex_tiny_vad:\n.incbin \"silero_vad.onnx\"\n_hex_tiny_vad_end:\n.byte 0\n.text\n");
+#else
+__asm__(".section .rodata,\"a\",@progbits\n"
+        ".globl hex_tiny_vad\n.globl hex_tiny_vad_end\n.p2align 4\n"
+        "hex_tiny_vad:\n.incbin \"silero_vad.onnx\"\nhex_tiny_vad_end:\n.byte 0\n.previous\n");
+#endif
 extern const uint8_t hex_tiny_vad[];
 extern const uint8_t hex_tiny_vad_end[];
 

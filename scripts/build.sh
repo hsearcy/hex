@@ -176,6 +176,17 @@ check_linux_transcribe() {
     fi
   done
   check_transcribe_stamp "linux-$ARCH"
+  local tiny_target
+  case "$ARCH" in
+    x86_64|amd64) tiny_target="x86_64-unknown-linux-gnu" ;;
+    arm64|aarch64) tiny_target="aarch64-unknown-linux-gnu" ;;
+    *) tiny_target="" ;;
+  esac
+  if [ ! -f "$ROOT/libs/hex/host/vendor/tinyasr/lib/libtinyasr.a" ] \
+    || [ "$(awk '{print $2}' "$ROOT/libs/hex/host/vendor/tinyasr/.stamp" 2>/dev/null || true)" != "$tiny_target" ]; then
+    echo "build.sh: missing TinyASR library for Linux $ARCH; run: ./scripts/build-tinyasr.sh --arch $ARCH" >&2
+    exit 1
+  fi
 }
 
 check_windows_transcribe() {

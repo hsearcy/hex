@@ -43,7 +43,7 @@ test "resolve_hf_endpoint rejects non-HTTPS, credentials, queries, fragments and
 }
 
 test "missing_core_speech_count filters already installed models case-insensitively and routes clicks" {
-    let supported = if std.os.macos() { MODEL_SPEECH_CATALOG_COUNT } else { MODEL_SLOT_TINYASR }
+    let supported = if std.os.macos() || std.os.linux() { MODEL_SPEECH_CATALOG_COUNT } else { MODEL_SLOT_TINYASR }
     let empty: Vec<InstalledModel> = []
     assert missing_core_speech_count(empty.view_of()) == supported
     assert missing_core_speech_slot_at(empty.view_of(), 0) == .Some(MODEL_SLOT_PARAKEET)
@@ -343,7 +343,7 @@ test "CoreML cleanup-v3 download is gated to macOS while keeping Clean up speech
     assert cleanup_model_download_supported() == std.os.macos()
     let rt = ModelDownloadRuntime {}
     assert dl_action_allowed(rt, .Start { slot: MODEL_SLOT_CLEANUP }) == std.os.macos()
-    assert dl_action_allowed(rt, .Start { slot: MODEL_SLOT_TINYASR }) == std.os.macos()
+    assert dl_action_allowed(rt, .Start { slot: MODEL_SLOT_TINYASR }) == (std.os.macos() || std.os.linux())
 
     let snap = SettingsSnap.of(.HexPearl, HotkeyBinding.default())
     snap.cleanup_available = false

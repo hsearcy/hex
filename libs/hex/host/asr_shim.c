@@ -1,15 +1,18 @@
 // Thin synchronous C11 shim over anomalyco/transcribe.cpp (macOS, Linux, Windows),
-// plus TinyASR for .tzf packs (macOS, asr_tiny.c).
+// plus TinyASR for .tzf packs (macOS and Linux, asr_tiny.c).
 // Zero business logic, threads, queues, or vocab parsing; see libs/hex/asr/.
 #include "hex_host.h"
 #include "transcribe.h"
 #include "transcribe/parakeet.h"
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(__linux__)
+#define HEX_HAVE_TINYASR 1
 #include "asr_tiny.h"
-#include "blood_parakeet_dec.h"
-#include "transcribe_parakeet_hooks.h"
 #else
 typedef struct HexTiny HexTiny;
+#endif
+#ifdef __APPLE__
+#include "blood_parakeet_dec.h"
+#include "transcribe_parakeet_hooks.h"
 #endif
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -351,7 +354,7 @@ static int asr_resolve_threads(uint64_t requested, uint64_t backend) {
 #endif
 }
 
-#ifdef __APPLE__
+#ifdef HEX_HAVE_TINYASR
 static uint64_t load_tiny(const char *path, uint64_t n_threads, uint64_t *out_caps, size_t caps_cap,
                           char *err, size_t err_cap) {
     HexTiny *tiny = hex_tiny_load(path, asr_resolve_threads(n_threads, 0u), err, err_cap);
@@ -388,7 +391,7 @@ uint64_t hex_asr_shim_load(const uint8_t *path, size_t path_len, uint64_t use_gp
     memcpy(cpath, path, path_len);
     cpath[path_len] = '\0';
 
-#ifdef __APPLE__
+#ifdef HEX_HAVE_TINYASR
     char tiny_err[256] = {0};
     if (hex_tiny_handles(cpath)) {
         uint64_t th = load_tiny(cpath, n_threads, out_caps, caps_cap, tiny_err, sizeof(tiny_err));
@@ -481,7 +484,7 @@ fail: {
 void hex_asr_shim_free(uint64_t handle) {
     HexAsrShim *s = (HexAsrShim *)(uintptr_t)handle;
     if (!s) return;
-#ifdef __APPLE__
+#ifdef HEX_HAVE_TINYASR
     hex_tiny_free(s->tiny);
 #endif
     if (s->session) transcribe_session_free(s->session);
@@ -577,7 +580,7 @@ int64_t hex_asr_shim_transcribe(
     const char *terms[HEX_VOCAB_MAX_TERMS], *sl[HEX_VOCAB_MAX_SOUNDS_LIKE];
     char lbuf[16];
     init_run_params(lang, lang_len, lbuf, timed, vocab_mode, vb, n_vb, to, n_to, so, n_so, st_idx, n_st, ctx, n_ctx, terms, sl, &rp, &pkvb);
-#ifdef __APPLE__
+#ifdef HEX_HAVE_TINYASR
     if (s->tiny) {
         hex_tiny_set_terms(s->tiny, rp.vocabulary, (size_t)rp.n_vocabulary);
         int rc = hex_tiny_run(s->tiny, pcm, n_samples, rp.language, &s->abort_flag);
@@ -599,7 +602,7 @@ void hex_asr_shim_timing_counts(uint64_t handle, int32_t *out, size_t cap) {
     if (!out || cap < 3u) return;
     out[0] = out[1] = out[2] = 0;
     HexAsrShim *s = (HexAsrShim *)(uintptr_t)handle;
-#ifdef __APPLE__
+#ifdef HEX_HAVE_TINYASR
     if (s && s->tiny) {
         out[1] = hex_tiny_n_rows(s->tiny, false);
         out[2] = hex_tiny_n_rows(s->tiny, true);
@@ -619,7 +622,7 @@ int64_t hex_asr_shim_timing_row(uint64_t handle, uint32_t is_word, int32_t idx,
     HexAsrShim *s = (HexAsrShim *)(uintptr_t)handle;
     if (!s || (!s->session && !s->tiny) || !out_ms || ms_cap < 2u || idx < 0) return -1;
     const char *txt = NULL;
-#ifdef __APPLE__
+#ifdef HEX_HAVE_TINYASR
     if (s->tiny) {
         size_t n = 0;
         if (!hex_tiny_row(s->tiny, is_word != 0u, idx, &out_ms[0], &out_ms[1], &txt, &n)) return -1;
@@ -661,7 +664,7 @@ int64_t hex_asr_shim_stream_begin(
     const char *terms[HEX_VOCAB_MAX_TERMS], *sl[HEX_VOCAB_MAX_SOUNDS_LIKE];
     char lbuf[16];
     init_run_params(lang, lang_len, lbuf, 0u, vocab_mode, vb, n_vb, to, n_to, so, n_so, st_idx, n_st, ctx, n_ctx, terms, sl, &rp, &pkvb);
-#ifdef __APPLE__
+#ifdef HEX_HAVE_TINYASR
     if (s->tiny) {
         hex_tiny_set_terms(s->tiny, rp.vocabulary, (size_t)rp.n_vocabulary);
         if (hex_tiny_stream_begin(s->tiny, rp.language) == 0) return 0;
@@ -693,7 +696,7 @@ int64_t hex_asr_shim_stream_feed(uint64_t handle, const float *pcm, size_t n_sam
         return fail_meta(out_meta, meta_cap, out, out_cap, TRANSCRIBE_ERR_INVALID_ARG, "invalid stream feed arguments");
     s->last_text = NULL;
     s->last_text_len = 0;
-#ifdef __APPLE__
+#ifdef HEX_HAVE_TINYASR
     if (s->tiny) {
         bool changed = false;
         if (hex_tiny_stream_feed(s->tiny, pcm, n_samples, &changed) != 0) return tiny_fail(s, out_meta, meta_cap, out, out_cap);
@@ -720,7 +723,7 @@ int64_t hex_asr_shim_stream_finish(uint64_t handle, uint64_t *out_meta, size_t m
     if (!s || (!s->session && !s->tiny)) return fail_meta(out_meta, meta_cap, out, out_cap, 0, "model not ready");
     s->last_text = NULL;
     s->last_text_len = 0;
-#ifdef __APPLE__
+#ifdef HEX_HAVE_TINYASR
     if (s->tiny) {
         if (hex_tiny_stream_finish(s->tiny) != 0) return tiny_fail(s, out_meta, meta_cap, out, out_cap);
         size_t len = 0;
@@ -745,7 +748,7 @@ void hex_asr_shim_stream_reset(uint64_t handle) {
     if (!s) return;
     s->last_text = NULL;
     s->last_text_len = 0;
-#ifdef __APPLE__
+#ifdef HEX_HAVE_TINYASR
     if (s->tiny) hex_tiny_stream_reset(s->tiny);
 #endif
     if (s->session) transcribe_stream_reset(s->session);
@@ -753,7 +756,7 @@ void hex_asr_shim_stream_reset(uint64_t handle) {
 
 uint64_t hex_asr_shim_stream_is_active(uint64_t handle) {
     HexAsrShim *s = (HexAsrShim *)(uintptr_t)handle;
-#ifdef __APPLE__
+#ifdef HEX_HAVE_TINYASR
     if (s && s->tiny) return hex_tiny_stream_active(s->tiny) ? 1u : 0u;
 #endif
     return (s && s->session && transcribe_stream_get_state(s->session) == TRANSCRIBE_STREAM_ACTIVE) ? 1u : 0u;
